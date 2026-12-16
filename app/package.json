@@ -1,0 +1,58 @@
+{
+  "name": "agent-studio",
+  "version": "0.1.0",
+  "description": "Desktop AI coding agent",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build": "vite build",
+    "check": "tsc",
+    "start": "vite build && electron .",
+    "dist": "vite build && electron-builder --win nsis --publish never"
+  },
+  "keywords": [],
+  "author": "Tushar Prashad Roy",
+  "license": "ISC",
+  "dependencies": {},
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "react": "^19",
+    "react-dom": "^19",
+    "monaco-editor": "^0.58.0",
+    "@xterm/xterm": "^6",
+    "@xterm/addon-fit": "^0.11.0"
+  },
+  "productName": "Agent Studio",
+  "build": {
+    "appId": "com.agentstudio.app",
+    "productName": "Agent Studio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "dist/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist/agent-backend",
+        "to": "backend"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "AgentStudio-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    }
+  }
+}

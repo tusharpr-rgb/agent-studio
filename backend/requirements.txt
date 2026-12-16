@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+httpx
+pillow
+playwright
+mss
+pyautogui
+pygetwindow; sys_platform == "win32"
+pywinpty; sys_platform == "win32"
+ptyprocess; sys_platform != "win32"
+keyring

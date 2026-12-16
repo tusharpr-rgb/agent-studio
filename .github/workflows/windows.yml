@@ -1,0 +1,46 @@
+name: Windows installer
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install -r backend/requirements.txt pyinstaller pytest
+      - name: Engine tests
+        run: python -m pytest -q backend/tests
+      - name: Desktop control test (Notepad)
+        id: control
+        continue-on-error: true
+        run: python ci/windows_control.py
+      - name: Bundle engine
+        working-directory: backend
+        run: python build.py
+      - name: Build installer
+        working-directory: app
+        run: |
+          npm ci
+          npm run dist
+      - name: Start the packaged app
+        run: python ci/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentStudio-Windows-Installer
+          path: app/release/AgentStudio-Setup-*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: app-on-windows.png
+          if-no-files-found: ignore
+      - name: Report desktop control result
+        if: steps.control.outcome == 'failure'
+        run: |
+          echo "Desktop control test failed - see that step's log."
+          exit 1
