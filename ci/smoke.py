@@ -22,7 +22,7 @@ try:
         page.locator(".xterm-helper-textarea").focus()
         page.keyboard.type("echo smoke-$((40+2))")
         page.keyboard.press("Enter")
-        page.wait_for_function("document.querySelector('.xterm-rows').innerText.includes('smoke-42')", timeout=30000)
+        page.locator(".xterm-rows", has_text="smoke-42").wait_for(timeout=30000)  # CSP forbids wait_for_function
         page.screenshot(path="app-on-windows.png")
         print("PASS: packaged app started and its terminal ran a command")
 finally:
