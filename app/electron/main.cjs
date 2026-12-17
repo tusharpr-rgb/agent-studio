@@ -15,7 +15,7 @@ const freePort = () => new Promise((res) => {
 });
 
 function startBackend() {
-  const env = { ...process.env, AGENT_TOKEN: token, AGENT_PORT: String(port), PYTHONUTF8: '1' };
+  const env = { ...process.env, AGENT_TOKEN: token, AGENT_PORT: String(port), PYTHONUTF8: '1', AGENT_WATCH_PARENT: '1' };
   if (app.isPackaged) {
     const dir = path.join(process.resourcesPath, 'backend');
     backend = spawn(path.join(dir, process.platform === 'win32' ? 'agent-backend.exe' : 'agent-backend'), [], { env, windowsHide: true });

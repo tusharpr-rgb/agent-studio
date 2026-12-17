@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS automations(id INTEGER PRIMARY KEY, project TEXT, nam
 """
 
 DEFAULT_SETTINGS = {"review_edits": True, "theme": "dark", "max_steps": 40, "command_timeout": 300,
-                    "default_model": "", "default_provider": "gateway", "recent_projects": []}
+                    "default_model": "", "default_provider": "gateway", "allow_delete": False, "max_tokens": 8192, "recent_projects": []}
 
 
 class Store:

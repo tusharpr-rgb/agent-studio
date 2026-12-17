@@ -221,3 +221,61 @@ def test_memory_git_terminal(env):
                 seen += json.loads(await asyncio.wait_for(sock.recv(), 10))["data"]
 
     asyncio.run(terminal())
+
+
+def test_fallback_keys_and_models(env, monkeypatch):
+    """Primary fails -> backup key -> fallback model; private fields are not forwarded across providers."""
+    client, _, _ = env
+    bad = FastAPI()
+    used = []
+
+    @bad.get("/v1/models")
+    def m():
+        return {"data": [{"id": "broken"}]}
+
+    @bad.post("/v1/chat/completions")
+    def c(request: Request):
+        used.append(request.headers.get("authorization"))
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": "rate limited " + str(used[-1])}, 429)
+
+    url = serve(bad) + "/v1"
+    for key in ("first-key", "second-key"):
+        r = client.post("/api/providers", json={"id": "bad", "name": "Broken", "base_url": url, "key": key})
+        assert r.status_code == 200, r.text
+    state = client.put("/api/fallbacks", json={"items": [{"provider": "gateway", "model": "test-model"}]}).json()
+    assert next(p for p in state["providers"] if p["id"] == "bad")["keys"] == 2
+    assert "first-key" not in json.dumps(state)
+    SCRIPT[:] = ["from the fallback"]
+    session, _ = run(client, "hello", model="broken", provider="bad")
+    assert {"Bearer first-key", "Bearer second-key"} <= set(used)
+    texts = [e.get("text", "") for e in session["events"]]
+    assert "from the fallback" in texts and any("Answered by fallback" in t for t in texts)
+    assert "first-key" not in json.dumps(session) and "second-key" not in json.dumps(session)
+    client.put("/api/fallbacks", json={"items": []})
+    session, _ = run(client, "hello", model="broken", provider="bad")
+    assert any(e["type"] == "error" and "All models failed" in e["message"] for e in session["events"])
+    r = client.post("/api/providers", json={"id": "x", "name": "x", "base_url": "http://example.com/v1", "key": "k"})
+    assert r.status_code == 400
+    r = client.post("/api/providers", json={"id": "x", "name": "x", "base_url": url, "headers": {"X-Api-Key": "k"}})
+    assert r.status_code == 400
+
+
+def test_master_key_env_only_for_local_gateway(env, monkeypatch):
+    client, _, _ = env
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "master-123")
+    providers = client.get("/api/state").json()["providers"]
+    assert next(p for p in providers if p["id"] == "gateway")["keys"] == 1
+    assert "master-123" not in json.dumps(providers)
+    assert "LITELLM_MASTER_KEY" not in guard.clean_env()
+
+
+def test_backup_line_endings_and_delete_off(env):
+    client, project, _ = env
+    (project / "win.txt").write_bytes(b"\xef\xbb\xbfone\r\ntwo\r\n")
+    SCRIPT[:] = [[("edit_file", {"path": "win.txt", "old": "one\ntwo", "new": "one\nthree"})],
+                 [("delete_file", {"path": "win.txt"})], "ok"]
+    session, asked = run(client, "edit")
+    assert (project / "win.txt").read_bytes() == b"\xef\xbb\xbfone\r\nthree\r\n"
+    assert len(list((project / ".agent-backups").glob("*win.txt.bak"))) == 1
+    assert len(asked) == 1  # delete is off by default, so it never even asks

@@ -47,6 +47,7 @@ export function AgentPanel({ c, mode, setMode, status, selection, images, addIma
         {events.map((e, i) => {
           if (e.type === 'user') return <div key={i} className="msg user">{e.text}{!!e.images?.length && <small>{e.images.length} image(s) attached</small>}</div>;
           if (e.type === 'assistant') return <div key={i} className="msg"><Markdown text={e.text} /></div>;
+          if (e.type === 'fallback') return <div key={i} className="muted small">↪ {e.text}</div>;
           if (e.type === 'error') return <div key={i} className="msg error">{e.message}</div>;
           if (e.type === 'tool') {
             const done = events.some((x) => x.type === 'tool' && x.call === e.call && x.state !== 'running');

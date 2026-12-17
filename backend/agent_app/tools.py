@@ -5,7 +5,7 @@ import socket
 import sqlite3
 import uuid
 
-from . import browser, computer, workspace as ws
+from . import browser, computer, desktop, workspace as ws
 from .guard import Denied, check_command, redact, safe_path
 
 
@@ -44,6 +44,10 @@ PROJECT_TOOLS = [
       url=S(), reference_id=S("id of an uploaded reference image")),
     T("git_status", "Show git branch and changed files."),
     T("git_diff", "Show git diff.", path=S(optional=True)),
+    T("git_log", "Show the last commits and the current branch."),
+    T("open_application", "Open a project folder in VS Code or Explorer, or a website in the default browser.",
+      application=S("vscode|explorer|browser"), target=S("folder or file inside the project", optional=True),
+      url=S("http(s) address, for browser", optional=True)),
     T("git_commit", "Stage safe files and commit.", message=S()),
     T("remember", "Save a lasting note about this project.", note=S()),
 ]
@@ -97,14 +101,17 @@ async def execute(run, name, a):
             now = ws.read(root, a["path"]) if path.exists() else ""
             if now != before:
                 return "The file changed while waiting for approval. Re-read it.", []
-        ws.write(root, a["path"], after)
+        saved = ws.write(root, a["path"], after)
         run.emit("file_changed", path=a["path"], before=before[:200000], after=after[:200000])
-        return f"Saved {a['path']}.", []
+        return f"Saved {a['path']}." + (f" Previous version: {saved}" if saved else ""), []
     if name == "delete_file":
+        if not run.store.settings()["allow_delete"]:
+            raise Denied("Deleting files is turned off in Settings.")
         path = safe_path(root, a["path"])
         if not path.is_file():
             return "No such file.", []
         await ask("file", f"DELETE {a['path']}?", {"path": a["path"], "before": ws.read(root, a["path"]), "after": ""})
+        ws.backup(root, path)
         path.unlink()
         run.emit("file_changed", path=a["path"], before="", after="")
         return "Deleted.", []
@@ -176,6 +183,14 @@ async def execute(run, name, a):
         return str(ws.git_status(root)), []
     if name == "git_diff":
         return ws.git_diff(root, a.get("path")) or "No changes.", []
+    if name == "git_log":
+        return ws.git(root, "log", "-10", "--oneline", "--decorate")[1] or "No commits.", []
+    if name == "open_application":
+        app = a["application"].lower()
+        if app == "browser":
+            await run.approve("browser", "Open this website in your browser?", {"command": a.get("url", "")})
+            return desktop.open_url(a.get("url", "")), []
+        return desktop.open_folder(app, safe_path(root, a.get("target") or ".")), []
     if name == "git_commit":
         await ask("command", "Commit these changes to git?", {"command": f'git commit -m "{a["message"]}"'})
         return ws.git_commit(root, a["message"])[1], []

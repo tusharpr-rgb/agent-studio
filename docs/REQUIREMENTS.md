@@ -19,6 +19,9 @@
 | Computer control: screenshot, mouse, keyboard, scroll, drag, windows, open app | Calls run on Linux virtual screen; Windows: see CI "Desktop control test", then Your PC |
 | Pause/Stop overlay, Ctrl+Alt+S, sensitive-window block | Built; Your PC |
 | Git status/diff/commit | Tested |
+| Custom providers, backup API keys, model fallback | Tested with stand-ins; real providers: Your PC |
+| CLI agent features: backups, delete off, line endings kept, gateway key variable | Tested |
+| open_application (VS Code, Explorer, browser) | Built; Your PC |
 | Automation (repeat while app is open), usage tracking, logs | Built |
 | Windows installer | Built by GitHub Actions; check the latest run |
 

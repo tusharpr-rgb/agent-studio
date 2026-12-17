@@ -28,9 +28,11 @@ def create_app(token=None, store=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        last = store.get("project")
-        if last and Path(last).is_dir():
-            hub.root = last
+        # reopen the last project; on first start use the CLI agent's workspace if it exists
+        default = os.environ.get("AGENT_DEFAULT_WORKSPACE", r"D:\AI-Agent-Workspace")
+        last = store.get("project") or default
+        if Path(last).is_dir():
+            hub.root = str(Path(last).resolve())
         job = asyncio.create_task(hub.scheduler())
         yield
         job.cancel()
@@ -56,7 +58,8 @@ def create_app(token=None, store=None):
         return JSONResponse({"detail": str(exc)}, 400)
 
     def state():
-        return {"project": hub.root, "settings": store.settings(), "providers": gateway.providers()}
+        return {"project": hub.root, "settings": store.settings(), "providers": gateway.providers(),
+                "fallbacks": gateway.fallbacks()}
 
     @app.get("/api/state")
     async def get_state():
@@ -128,12 +131,23 @@ def create_app(token=None, store=None):
     # ---- providers and models
     @app.post("/api/providers")
     async def save_provider(body: dict):
-        gateway.save_provider(body.get("id") or new_id(), body["name"], body["base_url"], body.get("key"))
+        gateway.save_provider(body.get("id") or new_id(), body["name"], body["base_url"], body.get("key"),
+                              body.get("models"), body.get("headers"), body.get("timeout"))
         return state()
 
     @app.delete("/api/providers/{pid}")
     async def delete_provider(pid: str):
         gateway.delete_provider(pid)
+        return state()
+
+    @app.delete("/api/providers/{pid}/keys")
+    async def delete_keys(pid: str):
+        gateway.keys.delete(pid)
+        return state()
+
+    @app.put("/api/fallbacks")
+    async def put_fallbacks(body: dict):
+        gateway.set_fallbacks(body["items"])
         return state()
 
     @app.get("/api/models")

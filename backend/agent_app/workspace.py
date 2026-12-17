@@ -6,11 +6,12 @@ import signal
 import socket
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from .guard import SKIP_DIRS, Denied, clean_env, is_secret, redact, safe_path
 
-MAX_READ = 400_000
+MAX_READ = 1_000_000
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
@@ -43,17 +44,40 @@ def walk(root, limit=4000):
 def read(root, rel):
     p = safe_path(root, rel)
     if p.stat().st_size > MAX_READ:
-        raise Denied("File is too large to open (over 400 KB).")
+        raise Denied("File is too large to open (over 1 MB).")
     data = p.read_bytes()
     if b"\0" in data[:4000]:
         raise Denied("Binary file.")
-    return data.decode("utf-8", errors="replace")
+    try:
+        return data.decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError as e:
+        raise Denied("Not a UTF-8 text file; editing it could corrupt it.") from e
+
+
+def backup(root, path):
+    """Copy a file into .agent-backups before it is changed or deleted."""
+    folder = Path(root).resolve() / ".agent-backups"
+    folder.mkdir(exist_ok=True)
+    (folder / ".gitignore").write_text("*\n", encoding="utf-8")
+    name = f"{datetime.now():%Y%m%d-%H%M%S-%f}-{path.name}.bak"
+    shutil.copy2(path, folder / name)
+    return f".agent-backups/{name}"
 
 
 def write(root, rel, content):
+    """Atomic write that keeps the file's BOM and Windows line endings, after a backup."""
     p = safe_path(root, rel)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding="utf-8", newline="")
+    old = p.read_bytes() if p.is_file() else b""
+    content = content.replace("\r\n", "\n")
+    if b"\r\n" in old:
+        content = content.replace("\n", "\r\n")
+    data = content.encode("utf-8-sig" if old.startswith(b"\xef\xbb\xbf") else "utf-8")
+    saved = backup(root, p) if old and old != data else None
+    temp = p.with_name(p.name + ".agent-tmp")
+    temp.write_bytes(data)
+    temp.replace(p)
+    return saved
 
 
 def search(root, query, limit=100):

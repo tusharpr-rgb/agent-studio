@@ -3,7 +3,7 @@ import os
 import re
 from pathlib import Path
 
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "release"}
+SKIP_DIRS = {".agent-backups", ".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "release"}
 EXAMPLE_ENV = re.compile(r"\.env\.(example|sample|template)$", re.I)
 SECRET_NAME = re.compile(
     r"^(\.env(\..*)?|.*\.env|.*\.(pem|key|pfx|p12|ppk|kdbx|keystore|jks)|id_(rsa|dsa|ecdsa|ed25519).*|"

@@ -64,8 +64,17 @@ export default function App() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.error ? 9000 : 4000); return () => clearTimeout(t); }, [toast]);
 
   const provider = state?.settings.default_provider;
-  const loadModels = () => { api(`/api/models?provider=${provider}`).then(setModels).catch((e) => { setModels([]); fail(e); }); };
-  const setModel = (m: string) => { setModelState(m); api('/api/settings', { default_model: m }, 'PUT').then(setState).catch(fail); };
+  const loadModels = () => { api(`/api/models?provider=${provider}`).then((list) => {
+    setModels(list);
+    // keep the saved choice; otherwise the CLI agent's default, otherwise the first model
+    setModelState((current) => {
+      if (current) return current;
+      const picked = (list.find((m: any) => m.id === 'gemini-3.1-flash-lite-preview') || list[0])?.id || '';
+      if (picked) api('/api/settings', { default_model: picked }, 'PUT').then(setState).catch(fail); // automations need it saved
+      return picked;
+    });
+  }).catch((e) => { setModels([]); fail(e); }); };
+  const setModel = (m: string) => { setModelState(m); if (m) api('/api/settings', { default_model: m }, 'PUT').then(setState).catch(fail); };
   const theme = state?.settings.theme || 'dark';
 
   useEffect(() => { api('/api/state').then((s) => { setState(s); setModelState(s.settings.default_model); }).catch(fail); }, []);
@@ -162,7 +171,17 @@ export default function App() {
       try { const up = await api('/api/upload', { data }); setImages((i) => [...i, up]); } catch (e) { fail(e); }
     }
   };
+  const slash = (text: string) => {
+    const command = text.trim().toLowerCase();
+    if (command === '/models' || command === '/model') { setShow((s) => ({ ...s, side: true })); setSide('models'); }
+    else if (command === '/workspace') notify(project || 'No project open');
+    else if (command === '/clear') newSession();
+    else if (command === '/help') notify('Commands: /models /model /workspace /clear /help');
+    else return false;
+    return true;
+  };
   const send = async (text: string, withSelection: boolean) => {
+    if (slash(text)) return true;
     if (!model) { fail(new Error('Choose a model first.')); return false; }
     try {
       await api(`/api/sessions/${session.id}/send`, { text, mode, model, provider, images: images.map((i) => i.id), selection: withSelection ? selection : null });
@@ -177,10 +196,12 @@ export default function App() {
     title: 'Settings', submit: 'Save',
     fields: [{ key: 'theme', label: 'Theme', type: 'select', options: ['dark', 'light'], value: theme },
       { key: 'review_edits', label: 'Review file edits before applying', type: 'select', options: ['yes', 'no'], value: state.settings.review_edits ? 'yes' : 'no' },
+      { key: 'allow_delete', label: 'Let the agent delete files (still asks each time)', type: 'select', options: ['no', 'yes'], value: state.settings.allow_delete ? 'yes' : 'no' },
+      { key: 'max_tokens', label: 'Maximum reply tokens (0 = provider default)', type: 'number', value: String(state.settings.max_tokens) },
       { key: 'max_steps', label: 'Maximum agent steps per request', type: 'number', value: String(state.settings.max_steps) },
       { key: 'command_timeout', label: 'Command timeout (seconds)', type: 'number', value: String(state.settings.command_timeout) }],
     note: 'Shortcuts: Ctrl+Shift+P commands · Ctrl+P files · Ctrl+S save · Ctrl+B sidebar · Ctrl+J bottom · Ctrl+Alt+B agent · Ctrl+` terminal · Ctrl+Alt+S stop agent',
-    onSubmit: async (v: any) => setState(await api('/api/settings', { theme: v.theme, review_edits: v.review_edits === 'yes', max_steps: Number(v.max_steps) || 40, command_timeout: Number(v.command_timeout) || 300 }, 'PUT')),
+    onSubmit: async (v: any) => setState(await api('/api/settings', { theme: v.theme, review_edits: v.review_edits === 'yes', allow_delete: v.allow_delete === 'yes', max_tokens: Number(v.max_tokens) || 0, max_steps: Number(v.max_steps) || 40, command_timeout: Number(v.command_timeout) || 300 }, 'PUT')),
   });
   const pick = (key: string) => {
     if (key === 'settings') return settings();

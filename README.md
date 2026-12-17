@@ -11,6 +11,19 @@ process, models through your AI Gateway (`http://127.0.0.1:4000/v1`) or any Open
 4. Browser check ke liye Microsoft Edge (Windows mein pehle se hota hai), git features ke liye Git chahiye.
    Project chalane ke liye uske tools (Node, Python, database) PC par hone chahiye.
 
+## Models, keys and fallback
+- Gateway key: **Providers > Local AI Gateway > Edit / add key**. If the Windows environment variable
+  `LITELLM_MASTER_KEY` is set and no key is saved, it is used (only for a gateway on this computer).
+- Add OpenRouter, OpenAI, Gemini, Groq, Ollama or any OpenAI-compatible provider. Save more than one key for backup.
+- **Models > + Fallback** sets the order. A rate-limited or rejected key moves to the next key; a failing model
+  moves to the next fallback, and the chat shows which one answered. Your project content goes to whichever
+  provider answers, so only add providers you trust with it.
+
+## Carried over from the CLI agent
+Workspace `D:\AI-Agent-Workspace` on first start, backups in `.agent-backups`, `open_application`
+(VS Code, Explorer, browser), Git status/diff/log, `/models /model /workspace /clear /help`, deletion off by default.
+Commands run through `cmd.exe` as one line (the CLI ran an argument list without a shell).
+
 ## Develop
     pip install -r backend/requirements.txt pytest
     cd app && npm ci && npm start

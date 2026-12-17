@@ -69,39 +69,74 @@ export function Sessions({ c }: { c: Ctx }) {
 }
 
 export function Models({ c }: { c: Ctx }) {
-  const provider = c.state.settings.default_provider;
+  const primary = c.state.settings.default_provider;
+  const [provider, setProvider] = useState<string>(primary);
+  const [list, setList] = useState<any[]>([]);
+  const chain: any[] = c.state.fallbacks;
+  const load = () => api(`/api/models?provider=${provider}`).then(setList).catch((e) => { setList([]); c.fail(e); });
+  useEffect(() => { load(); }, [provider, c.models]);
+  const save = (items: any[]) => api('/api/fallbacks', { items }, 'PUT').then(c.setState).catch(c.fail);
+  const name = (id: string) => c.state.providers.find((p: any) => p.id === id)?.name || id;
+  const use = async (m: string) => {
+    if (provider !== primary) c.setState(await api('/api/settings', { default_provider: provider }, 'PUT'));
+    c.setModel(m);
+  };
   const test = async (m: string) => {
     c.toast(`Testing whether ${m} can read images…`);
-    try { const r = await api('/api/vision', { provider, model: m }); c.toast(`${m}: ${r.vision ? 'can read images' : 'cannot read images'}`); c.loadModels(); } catch (e) { c.fail(e); }
+    try { const r = await api('/api/vision', { provider, model: m }); c.toast(`${m}: ${r.vision ? 'can read images' : 'cannot read images'}`); load(); c.loadModels(); } catch (e) { c.fail(e); }
   };
   return (<>
-    <button onClick={c.loadModels}>Refresh model list</button>
-    {!c.models.length && <p className="muted">No models. Check the provider and that the gateway is running.</p>}
-    {c.models.map((m) => (
+    <h4>Fallback order</h4>
+    <small>1. {c.model || 'choose a model'} ({name(primary)})</small>
+    {chain.map((f, i) => (
+      <div key={f.provider + f.model} className="card row"><span className="grow">{i + 2}. {f.model}<small>{name(f.provider)}</small></span>
+        <button className="ghost" title="Move up" disabled={!i} onClick={() => { const next = [...chain]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; save(next); }}>↑</button>
+        <button className="ghost" title="Remove" onClick={() => save(chain.filter((_, x) => x !== i))}>✕</button></div>))}
+    {!chain.length && <p className="muted">No fallbacks yet. Use “+ Fallback” below.</p>}
+    <h4>Models</h4>
+    <select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">{c.state.providers.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+    <button onClick={load}>Refresh model list</button>
+    {!list.length && <p className="muted">No models. Check the provider, its key, and that it is running.</p>}
+    {list.map((m) => (
       <div key={m.id} className="card">
-        <button className={'item' + (m.id === c.model ? ' active' : '')} onClick={() => c.setModel(m.id)}>{m.id}
+        <button className={'item' + (m.id === c.model && provider === primary ? ' active' : '')} onClick={() => use(m.id).catch(c.fail)}>{m.id}
           <small>{m.vision === true ? 'Vision: yes' : m.vision === false ? 'Vision: no' : 'Vision: not tested'}</small></button>
-        <button onClick={() => test(m.id)}>Test vision</button>
+        <div className="row"><button onClick={() => save([...chain, { provider, model: m.id }])}>+ Fallback</button><button onClick={() => test(m.id)}>Test vision</button></div>
       </div>))}
   </>);
 }
 
+const PRESETS = [['AI Gateway (LiteLLM)', 'http://127.0.0.1:4000/v1'], ['OpenRouter', 'https://openrouter.ai/api/v1'], ['OpenAI', 'https://api.openai.com/v1'],
+  ['Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'], ['Groq', 'https://api.groq.com/openai/v1'], ['Ollama (local)', 'http://127.0.0.1:11434/v1'], ['Custom', '']];
+
 export function Providers({ c }: { c: Ctx }) {
-  const edit = (p?: any) => c.form({
-    title: p ? `Provider: ${p.name}` : 'Add API provider', submit: 'Save',
-    note: 'OpenAI-compatible APIs. Keys are stored in Windows Credential Manager and are never shown again.',
-    fields: [{ key: 'name', label: 'Name', value: p?.name }, { key: 'base_url', label: 'Base URL', value: p?.base_url, placeholder: 'https://host/v1' }, { key: 'key', label: p?.has_key ? 'New API key (blank keeps current)' : 'API key (optional)', type: 'password' }],
-    onSubmit: async (v: any) => { c.setState(await api('/api/providers', { id: p?.id, ...v })); c.loadModels(); },
+  const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean);
+  const edit = (p: any) => c.form({
+    title: p.id ? `Provider: ${p.name}` : 'Add API provider', submit: 'Save',
+    note: 'Any OpenAI-compatible API. Keys go to Windows Credential Manager and are never shown again. Each extra key you save is a backup for the earlier ones.',
+    fields: [{ key: 'name', label: 'Name', value: p.name }, { key: 'base_url', label: 'Base URL', value: p.base_url, placeholder: 'https://host/v1' },
+      { key: 'key', label: p.keys ? `Add backup API key (${p.keys} saved)` : 'API key (optional for local)', type: 'password' },
+      { key: 'models', label: 'Extra model names, one per line (optional)', type: 'textarea', value: (p.models || []).join('\n') },
+      { key: 'headers', label: 'Extra non-secret headers, "Name: value" per line (optional)', type: 'textarea', value: Object.entries(p.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n') },
+      { key: 'timeout', label: 'Timeout in seconds', type: 'number', value: String(p.timeout || 180) }],
+    onSubmit: async (v: any) => {
+      const headers = Object.fromEntries(lines(v.headers).map((l) => [l.split(':')[0].trim(), l.slice(l.indexOf(':') + 1).trim()]));
+      c.setState(await api('/api/providers', { ...v, id: p.id, models: lines(v.models), headers, timeout: Number(v.timeout) }));
+      c.loadModels();
+    },
   });
   return (<>
-    <button onClick={() => edit()}>Add provider</button>
+    <h4>Add provider</h4>
+    <div className="row wrap">{PRESETS.map(([name, url]) => <button key={name} onClick={() => edit({ name: name === 'Custom' ? '' : name, base_url: url })}>{name}</button>)}</div>
+    <h4>Your providers</h4>
     {c.state.providers.map((p: any) => (
       <div key={p.id} className="card">
-        <b>{p.name}</b><small>{p.base_url}</small><small>{p.has_key ? 'API key saved' : 'No API key'}</small>
-        <div className="row">
-          <button disabled={p.id === c.state.settings.default_provider} onClick={() => api('/api/settings', { default_provider: p.id }, 'PUT').then(c.setState).catch(c.fail)}>{p.id === c.state.settings.default_provider ? 'In use' : 'Use'}</button>
-          <button onClick={() => edit(p)}>Edit / key</button>
-          {p.id !== 'gateway' && <button onClick={() => api(`/api/providers/${p.id}`, undefined, 'DELETE').then(c.setState).catch(c.fail)}>Remove</button>}
+        <b>{p.name}</b><small>{p.base_url}</small><small>{p.keys ? `${p.keys} API key(s)` : 'No API key'}</small>
+        <div className="row wrap">
+          <button disabled={p.id === c.state.settings.default_provider} onClick={() => api('/api/settings', { default_provider: p.id, default_model: '' }, 'PUT').then((s) => { c.setState(s); c.setModel(''); }).catch(c.fail)}>{p.id === c.state.settings.default_provider ? 'In use' : 'Use'}</button>
+          <button onClick={() => edit(p)}>Edit / add key</button>
+          {!!p.keys && <button onClick={() => api(`/api/providers/${p.id}/keys`, undefined, 'DELETE').then(c.setState).catch(c.fail)}>Remove keys</button>}
+          {p.id !== 'gateway' && <button onClick={() => api(`/api/providers/${p.id}`, undefined, 'DELETE').then(c.setState).catch(c.fail)}>Delete</button>}
         </div>
       </div>))}
   </>);
